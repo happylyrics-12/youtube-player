@@ -124,3 +124,25 @@ python youtube_final.py
 - **웹엔진**: QWebEngineView
 - **API**: YouTube IFrame API
 - **데이터**: JSON 형식으로 로컬 저장
+
+## 👤 작성자
+
+- **김용찬** (yckim0930@gmail.com)
+
+## 📜 라이선스
+
+Copyright (C) 2026 김용찬
+
+이 프로젝트는 **GNU General Public License v3.0 (GPL-3.0)** 하에 배포됩니다.
+자유롭게 사용·수정·재배포할 수 있으며, 2차 저작물도 동일하게 GPL v3로 공개해야 합니다.
+자세한 내용은 [LICENSE](LICENSE) 파일을 참조하세요.
+
+### 사용된 외부 라이브러리
+
+- **PyQt5** (GPL v3) © Riverbank Computing
+- **PyQtWebEngine** (GPL v3) © Riverbank Computing
+- **yt-dlp** (Unlicense)
+
+### 면책 고지
+
+본 소프트웨어는 학습·개인용 목적으로 제공되며, 이용자는 YouTube의 서비스 약관(Terms of Service)을 준수할 책임이 있습니다. 작성자는 본 소프트웨어의 사용으로 인해 발생하는 어떠한 손해에 대해서도 책임지지 않습니다.
