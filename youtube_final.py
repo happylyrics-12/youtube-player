@@ -97,6 +97,26 @@ _TOGGLE_PAUSE_JS = """
 })();
 """
 
+# YouTube 플레이어 전체화면 토글
+# 플레이어(#movie_player) 기준으로 requestFullscreen 호출하면
+# QWebEnginePage.fullScreenRequested 시그널이 발생한다.
+_TOGGLE_YT_FS_JS = """
+(function() {
+    var el = document.querySelector('#movie_player')
+          || document.querySelector('video');
+    if (!el) return;
+    var exit = document.exitFullscreen
+            || document.webkitExitFullscreen;
+    var req  = el.requestFullscreen
+            || el.webkitRequestFullscreen;
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+        if (exit) exit.call(document);
+    } else {
+        if (req) req.call(el);
+    }
+})();
+"""
+
 
 class _YTPage(QWebEnginePage):
     """
@@ -105,11 +125,18 @@ class _YTPage(QWebEnginePage):
     """
     sig_ended = pyqtSignal()
     sig_ready = pyqtSignal()
+    sig_fullscreen = pyqtSignal(bool)  # True=enter, False=exit
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._playing_id = ''   # 현재 재생 중인 video_id
         self._intended_id = ''  # play()에서 명시적으로 요청한 video_id
+        self.fullScreenRequested.connect(self._on_fullscreen_requested)
+
+    def _on_fullscreen_requested(self, request):
+        # HTML5 requestFullscreen()을 수락하고 Qt 창에 상태 전파
+        request.accept()
+        self.sig_fullscreen.emit(request.toggleOn())
 
     def acceptNavigationRequest(self, url, nav_type, is_main_frame):
         # ytbridge:// 는 차단 + 종료 신호
@@ -136,14 +163,17 @@ class YouTubeWebWidget(QWebEngineView):
             sig_ended = pyqtSignal()
             sig_ready = pyqtSignal()
             sig_error = pyqtSignal(str)
+            sig_fullscreen = pyqtSignal(bool)
         self.bridge = _Bridge()
         self._page.sig_ended.connect(self.bridge.sig_ended)
         self._page.sig_ready.connect(self.bridge.sig_ready)
+        self._page.sig_fullscreen.connect(self.bridge.sig_fullscreen)
 
         s = self.settings()
         s.setAttribute(QWebEngineSettings.JavascriptEnabled, True)
         s.setAttribute(QWebEngineSettings.PluginsEnabled, True)
         s.setAttribute(QWebEngineSettings.LocalStorageEnabled, True)
+        s.setAttribute(QWebEngineSettings.FullScreenSupportEnabled, True)
         try:
             s.setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
         except AttributeError:
@@ -191,6 +221,10 @@ class YouTubeWebWidget(QWebEngineView):
 
     def toggle_pause(self):
         self._page.runJavaScript(_TOGGLE_PAUSE_JS)
+
+    def request_fullscreen_toggle(self):
+        """플레이어에 HTML5 fullscreen 토글 요청. page.fullScreenRequested가 발생."""
+        self._page.runJavaScript(_TOGGLE_YT_FS_JS)
 
 
 class YouTubePlayer(QMainWindow):
@@ -399,6 +433,7 @@ class YouTubePlayer(QMainWindow):
             self.web_widget.bridge.sig_ended.connect(self.video_ended_signal)
             self.web_widget.bridge.sig_ready.connect(self.video_ready_signal)
             self.web_widget.bridge.sig_error.connect(self.playback_error_signal)
+            self.web_widget.bridge.sig_fullscreen.connect(self._on_page_fullscreen)
             layout.addWidget(self.web_widget, 1)
         else:
             err = QLabel("⚠️ PyQtWebEngine 미설치\n\npip install PyQtWebEngine")
@@ -425,18 +460,36 @@ class YouTubePlayer(QMainWindow):
         space.activated.connect(self.toggle_play_pause)
 
     def toggle_fullscreen(self):
-        if self.isFullScreen():
-            self.exit_fullscreen()
+        """버튼/F11 공통 진입점. YouTube 플레이어에 HTML5 fullscreen 토글을 요청한다.
+        실제 창 전환은 page.fullScreenRequested → _on_page_fullscreen에서 처리."""
+        if WEBENGINE_AVAILABLE and hasattr(self, "web_widget"):
+            self.web_widget.request_fullscreen_toggle()
         else:
-            self.enter_fullscreen()
+            # 웹뷰가 없을 때의 폴백: Qt 창만 토글
+            if self.isFullScreen():
+                self.showNormal()
+            else:
+                self.showFullScreen()
 
-    def enter_fullscreen(self):
-        self.showFullScreen()
-        if hasattr(self, "left_panel_widget"):
-            self.left_panel_widget.hide()
+    def _on_page_fullscreen(self, enter: bool):
+        """QWebEnginePage.fullScreenRequested 수락 후 호출됨."""
+        if enter:
+            self.showFullScreen()
+            if hasattr(self, "left_panel_widget"):
+                self.left_panel_widget.hide()
+        else:
+            if self.isFullScreen():
+                self.showNormal()
+            if hasattr(self, "left_panel_widget"):
+                self.left_panel_widget.show()
 
     def exit_fullscreen(self):
-        if self.isFullScreen():
+        """ESC 단축키 전용 — YouTube에 exit 요청을 보내 정상 경로로 빠져나옴."""
+        if not self.isFullScreen():
+            return
+        if WEBENGINE_AVAILABLE and hasattr(self, "web_widget"):
+            self.web_widget.request_fullscreen_toggle()
+        else:
             self.showNormal()
             if hasattr(self, "left_panel_widget"):
                 self.left_panel_widget.show()
